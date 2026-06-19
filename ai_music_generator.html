@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Melodia — AI Music Generator</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg:       #080810;
+  --surface:  #0f0f1c;
+  --surface2: #16162a;
+  --border:   #1e1e38;
+  --border2:  #2a2a48;
+  --indigo:   #6366f1;
+  --violet:   #8b5cf6;
+  --pink:     #ec4899;
+  --cyan:     #22d3ee;
+  --green:    #4ade80;
+  --amber:    #fbbf24;
+  --text:     #f0f0fa;
+  --muted:    #6b6b9a;
+  --faint:    #2a2a48;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── AMBIENT BG ── */
+.ambient {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+}
+.ambient-blob {
+  position: absolute; border-radius: 50%; filter: blur(100px); opacity: 0.12;
+}
+.blob1 { width:600px;height:600px;background:#6366f1;top:-200px;left:-200px; }
+.blob2 { width:500px;height:500px;background:#ec4899;bottom:-150px;right:-150px; }
+.blob3 { width:400px;height:400px;background:#22d3ee;top:40%;left:40%;transform:translate(-50%,-50%); }
+
+/* ── LAYOUT ── */
+.page { position: relative; z-index: 1; max-width: 860px; margin: 0 auto; padding: 0 1.5rem 6rem; }
+
+/* ── HEADER ── */
+header {
+  text-align: center;
+  padding: 4rem 0 3rem;
+}
+.logo-mark {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  background: var(--surface); border: 1px solid var(--border2);
+  border-radius: 24px; padding: 0.35rem 1rem 0.35rem 0.6rem;
+  font-family: 'DM Mono', monospace; font-size: 0.72rem;
+  color: var(--muted); margin-bottom: 2rem;
+}
+.logo-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--indigo), var(--pink));
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.6;transform:scale(0.85)} }
+
+h1 {
+  font-family: 'Instrument Serif', serif;
+  font-size: clamp(2.8rem, 7vw, 5rem);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  margin-bottom: 1rem;
+}
+h1 em {
+  font-style: italic;
+  background: linear-gradient(100deg, var(--indigo) 0%, var(--violet) 40%, var(--pink) 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.tagline {
+  color: var(--muted); font-size: 1rem; font-weight: 300;
+  max-width: 400px; margin: 0 auto;
+}
+
+/* ── VISUALIZER ── */
+.viz-wrap {
+  margin: 2.5rem 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.2rem;
+  position: relative;
+  overflow: hidden;
+}
+.viz-label {
+  position: absolute; top: 0.8rem; left: 1rem;
+  font-family: 'DM Mono', monospace; font-size: 0.65rem;
+  color: var(--muted); letter-spacing: 0.08em;
+}
+canvas#viz {
+  width: 100%; height: 80px; display: block;
+  border-radius: 6px;
+}
+
+/* ── CONTROLS CARD ── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.5rem;
+  margin-bottom: 1.2rem;
+}
+.card-title {
+  font-size: 0.72rem; font-weight: 600; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 1rem;
+}
+
+/* PROMPT */
+.prompt-row {
+  display: flex; gap: 0.75rem; align-items: stretch;
+}
+textarea#prompt {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  border-radius: 10px;
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 0.9rem;
+  padding: 0.9rem 1rem;
+  resize: none; height: 80px;
+  outline: none; transition: border-color 0.2s;
+}
+textarea#prompt:focus { border-color: var(--indigo); }
+textarea#prompt::placeholder { color: var(--muted); }
+
+/* STYLE CHIPS */
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+.chip {
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  border-radius: 20px;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.8rem; color: var(--muted);
+  cursor: pointer; transition: all 0.18s;
+  user-select: none;
+}
+.chip:hover { border-color: var(--indigo); color: var(--text); }
+.chip.active {
+  background: rgba(99,102,241,0.15);
+  border-color: var(--indigo);
+  color: #a5b4fc;
+}
+
+/* SLIDERS */
+.sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.slider-group label {
+  display: flex; justify-content: space-between;
+  font-size: 0.78rem; color: var(--muted); margin-bottom: 0.4rem;
+}
+.slider-group label span { color: var(--text); font-family: 'DM Mono', monospace; }
+input[type=range] {
+  -webkit-appearance: none; width: 100%; height: 4px;
+  background: var(--border2); border-radius: 2px; outline: none;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px;
+  border-radius: 50%; background: var(--indigo); cursor: pointer;
+  box-shadow: 0 0 8px rgba(99,102,241,0.5);
+}
+
+/* GENERATE BTN */
+#generateBtn {
+  width: 100%;
+  background: linear-gradient(135deg, var(--indigo) 0%, var(--violet) 50%, var(--pink) 100%);
+  border: none; border-radius: 12px;
+  color: #fff; font-family: 'DM Sans', sans-serif;
+  font-size: 1rem; font-weight: 600;
+  padding: 1rem; cursor: pointer;
+  position: relative; overflow: hidden;
+  transition: opacity 0.2s, transform 0.1s;
+  margin-top: 0.5rem;
+}
+#generateBtn:hover { opacity: 0.92; }
+#generateBtn:active { transform: scale(0.98); }
+#generateBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+#generateBtn .btn-shine {
+  position: absolute; inset: 0;
+  background: linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.15) 50%, transparent 60%);
+  transform: translateX(-100%);
+  transition: transform 0.6s;
+}
+#generateBtn:hover .btn-shine { transform: translateX(100%); }
+
+/* STATUS */
+#status {
+  text-align: center; font-size: 0.85rem; color: var(--muted);
+  padding: 0.6rem; min-height: 2rem;
+  font-family: 'DM Mono', monospace;
+}
+#status.ok   { color: var(--green); }
+#status.err  { color: var(--pink); }
+#status.busy { color: var(--amber); }
+
+/* PLAYER */
+.player-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.5rem;
+  display: none;
+}
+.player-card.visible { display: block; }
+
+.now-playing {
+  display: flex; align-items: center; gap: 1rem; margin-bottom: 1.2rem;
+}
+.np-icon {
+  width: 48px; height: 48px; border-radius: 10px; flex-shrink: 0;
+  background: linear-gradient(135deg, var(--indigo), var(--pink));
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.4rem;
+}
+.np-meta { flex: 1; }
+.np-title { font-weight: 600; font-size: 0.95rem; }
+.np-sub { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; font-family: 'DM Mono', monospace; }
+
+.player-controls {
+  display: flex; align-items: center; gap: 0.75rem;
+}
+#playPauseBtn {
+  width: 44px; height: 44px; border-radius: 50%; border: none;
+  background: linear-gradient(135deg, var(--indigo), var(--violet));
+  color: #fff; font-size: 1rem; cursor: pointer; flex-shrink: 0;
+  transition: transform 0.1s;
+}
+#playPauseBtn:active { transform: scale(0.92); }
+.progress-wrap {
+  flex: 1; height: 4px; background: var(--border2);
+  border-radius: 2px; cursor: pointer; position: relative;
+}
+.progress-fill {
+  height: 100%; background: linear-gradient(90deg, var(--indigo), var(--pink));
+  border-radius: 2px; width: 0%; transition: width 0.1s linear;
+}
+.time-label {
+  font-family: 'DM Mono', monospace; font-size: 0.72rem; color: var(--muted);
+  white-space: nowrap;
+}
+
+/* NOTE ROLL */
+.roll-wrap {
+  margin-top: 1.2rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+canvas#roll {
+  width: 100%; height: 100px; display: block;
+}
+
+/* DOWNLOAD */
+.action-row {
+  display: flex; gap: 0.75rem; margin-top: 1.2rem; flex-wrap: wrap;
+}
+.action-btn {
+  flex: 1; min-width: 120px;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: 10px;
+  color: var(--text); font-family: 'DM Sans', sans-serif;
+  font-size: 0.85rem; font-weight: 500;
+  padding: 0.75rem 1rem; cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+  display: flex; align-items: center; justify-content: center; gap: 0.4rem;
+}
+.action-btn:hover { border-color: var(--indigo); background: rgba(99,102,241,0.08); }
+
+/* HISTORY */
+.history-wrap { margin-top: 1.2rem; }
+.history-title {
+  font-size: 0.72rem; font-weight: 600; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 0.75rem;
+}
+.history-list { display: flex; flex-direction: column; gap: 0.5rem; }
+.history-item {
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: 8px; padding: 0.7rem 1rem;
+  display: flex; align-items: center; gap: 0.75rem;
+  cursor: pointer; transition: border-color 0.18s;
+  font-size: 0.83rem;
+}
+.history-item:hover { border-color: var(--border2); }
+.hi-icon { font-size: 1rem; }
+.hi-meta { flex: 1; }
+.hi-name { font-weight: 500; }
+.hi-sub { font-size: 0.72rem; color: var(--muted); font-family: 'DM Mono', monospace; }
+.hi-play {
+  background: none; border: 1px solid var(--border2);
+  border-radius: 6px; color: var(--muted);
+  padding: 0.25rem 0.6rem; font-size: 0.72rem; cursor: pointer;
+  transition: border-color 0.18s, color 0.18s;
+}
+.hi-play:hover { border-color: var(--indigo); color: var(--indigo); }
+
+@media(max-width:600px) {
+  .sliders { grid-template-columns: 1fr; }
+  .prompt-row { flex-direction: column; }
+}
+</style>
+</head>
+<body>
+
+<div class="ambient">
+  <div class="ambient-blob blob1"></div>
+  <div class="ambient-blob blob2"></div>
+  <div class="ambient-blob blob3"></div>
+</div>
+
+<div class="page">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo-mark">
+      <div class="logo-dot"></div>
+      AI MUSIC GENERATOR
+    </div>
+    <h1>Make music with<br><em>artificial mind</em></h1>
+    <p class="tagline">Describe a mood, pick a style, and let AI compose something original for you.</p>
+  </header>
+
+  <!-- VISUALIZER -->
+  <div class="viz-wrap">
+    <div class="viz-label">LIVE WAVEFORM</div>
+    <canvas id="viz"></canvas>
+  </div>
+
+  <!-- PROMPT CARD -->
+  <div class="card">
+    <div class="card-title">Describe your music</div>
+    <div class="prompt-row">
+      <textarea id="prompt" placeholder="e.g. melancholic jazz piano at midnight, soft and slow…"></textarea>
+    </div>
+  </div>
+
+  <!-- STYLE CARD -->
+  <div class="card">
+    <div class="card-title">Style</div>
+    <div class="chips" id="styleChips">
+      <div class="chip active" data-val="Classical">🎻 Classical</div>
+      <div class="chip" data-val="Jazz">🎷 Jazz</div>
+      <div class="chip" data-val="Lo-fi">🎧 Lo-fi</div>
+      <div class="chip" data-val="Ambient">🌊 Ambient</div>
+      <div class="chip" data-val="Electronic">⚡ Electronic</div>
+      <div class="chip" data-val="Cinematic">🎬 Cinematic</div>
+      <div class="chip" data-val="Folk">🪕 Folk</div>
+      <div class="chip" data-val="Blues">🎸 Blues</div>
+    </div>
+
+    <div class="card-title" style="margin-top:1rem">Mood</div>
+    <div class="chips" id="moodChips">
+      <div class="chip active" data-val="Calm">😌 Calm</div>
+      <div class="chip" data-val="Energetic">⚡ Energetic</div>
+      <div class="chip" data-val="Melancholic">🌧 Melancholic</div>
+      <div class="chip" data-val="Uplifting">☀️ Uplifting</div>
+      <div class="chip" data-val="Dark">🌑 Dark</div>
+      <div class="chip" data-val="Romantic">💫 Romantic</div>
+    </div>
+  </div>
+
+  <!-- PARAMS CARD -->
+  <div class="card">
+    <div class="card-title">Parameters</div>
+    <div class="sliders">
+      <div class="slider-group">
+        <label>Tempo <span id="tempoVal">120 BPM</span></label>
+        <input type="range" id="tempo" min="60" max="200" value="120"
+          oninput="document.getElementById('tempoVal').textContent=this.value+' BPM'">
+      </div>
+      <div class="slider-group">
+        <label>Length <span id="lenVal">16 bars</span></label>
+        <input type="range" id="length" min="4" max="32" value="16"
+          oninput="document.getElementById('lenVal').textContent=this.value+' bars'">
+      </div>
+      <div class="slider-group">
+        <label>Complexity <span id="compVal">Medium</span></label>
+        <input type="range" id="complexity" min="1" max="3" value="2"
+          oninput="document.getElementById('compVal').textContent=['Simple','Medium','Complex'][this.value-1]">
+      </div>
+      <div class="slider-group">
+        <label>Variation <span id="varVal">50%</span></label>
+        <input type="range" id="variation" min="0" max="100" value="50"
+          oninput="document.getElementById('varVal').textContent=this.value+'%'">
+      </div>
+    </div>
+  </div>
+
+  <!-- GENERATE -->
+  <button id="generateBtn" onclick="generate()">
+    <div class="btn-shine"></div>
+    🎵 Generate Music
+  </button>
+  <div id="status">Choose a style and hit Generate</div>
+
+  <!-- PLAYER -->
+  <div class="player-card" id="playerCard">
+    <div class="now-playing">
+      <div class="np-icon">🎵</div>
+      <div class="np-meta">
+        <div class="np-title" id="trackTitle">Generated Track</div>
+        <div class="np-sub" id="trackMeta">—</div>
+      </div>
+    </div>
+
+    <div class="player-controls">
+      <button id="playPauseBtn" onclick="togglePlay()">▶</button>
+      <div class="progress-wrap" id="progressWrap" onclick="seek(event)">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="time-label" id="timeLabel">0:00</div>
+    </div>
+
+    <div class="roll-wrap">
+      <canvas id="roll"></canvas>
+    </div>
+
+    <div class="action-row">
+      <button class="action-btn" onclick="downloadMidi()">⬇ Download MIDI</button>
+      <button class="action-btn" onclick="downloadWav()">⬇ Download WAV</button>
+      <button class="action-btn" onclick="regenerate()">🔄 Regenerate</button>
+    </div>
+
+    <div class="history-wrap" id="historyWrap" style="display:none">
+      <div class="history-title">Previously generated</div>
+      <div class="history-list" id="historyList"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── STATE ──────────────────────────────────────────────────────────────
+let audioCtx, analyser, animFrame;
+let currentNotes = [];
+let isPlaying = false;
+let scheduledSources = [];
+let startTime = 0, pauseOffset = 0;
+let totalDuration = 0;
+let history = [];
+let currentMidiBytes = null;
+let activeStyle = 'Classical';
+let activeMood = 'Calm';
+
+// ── CHIP SELECTION ────────────────────────────────────────────────────
+document.querySelectorAll('#styleChips .chip').forEach(c => {
+  c.addEventListener('click', () => {
+    document.querySelectorAll('#styleChips .chip').forEach(x => x.classList.remove('active'));
+    c.classList.add('active');
+    activeStyle = c.dataset.val;
+  });
+});
+document.querySelectorAll('#moodChips .chip').forEach(c => {
+  c.addEventListener('click', () => {
+    document.querySelectorAll('#moodChips .chip').forEach(x => x.classList.remove('active'));
+    c.classList.add('active');
+    activeMood = c.dataset.val;
+  });
+});
+
+// ── IDLE VISUALIZER ───────────────────────────────────────────────────
+const vizCanvas = document.getElementById('viz');
+const vizCtx = vizCanvas.getContext('2d');
+let idleT = 0;
+
+function resizeViz() {
+  vizCanvas.width = vizCanvas.offsetWidth * devicePixelRatio;
+  vizCanvas.height = vizCanvas.offsetHeight * devicePixelRatio;
+  vizCtx.scale(devicePixelRatio, devicePixelRatio);
+}
+resizeViz();
+window.addEventListener('resize', resizeViz);
+
+function drawIdle() {
+  const w = vizCanvas.offsetWidth, h = vizCanvas.offsetHeight;
+  vizCtx.clearRect(0, 0, w, h);
+  const bars = 48;
+  for (let i = 0; i < bars; i++) {
+    const x = (i / bars) * w;
+    const phase = (i / bars) * Math.PI * 4 + idleT;
+    const amp = (Math.sin(phase) * 0.4 + Math.sin(phase * 1.7) * 0.3 + 0.3) * (h * 0.45);
+    const grad = vizCtx.createLinearGradient(0, h/2 - amp, 0, h/2 + amp);
+    grad.addColorStop(0, 'rgba(99,102,241,0.6)');
+    grad.addColorStop(1, 'rgba(236,72,153,0.2)');
+    vizCtx.fillStyle = grad;
+    vizCtx.fillRect(x, h/2 - amp, w/bars - 2, amp * 2);
+  }
+  idleT += 0.03;
+  if (!analyser) requestAnimationFrame(drawIdle);
+}
+drawIdle();
+
+function drawLive() {
+  if (!analyser) return;
+  const w = vizCanvas.offsetWidth, h = vizCanvas.offsetHeight;
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(data);
+  vizCtx.clearRect(0, 0, w, h);
+  const step = Math.floor(data.length / 48);
+  for (let i = 0; i < 48; i++) {
+    const val = data[i * step] / 255;
+    const amp = val * h * 0.48 + 2;
+    const x = (i / 48) * w;
+    const grad = vizCtx.createLinearGradient(0, h/2 - amp, 0, h/2 + amp);
+    grad.addColorStop(0, `rgba(99,102,241,${0.4 + val * 0.6})`);
+    grad.addColorStop(1, `rgba(236,72,153,${0.2 + val * 0.4})`);
+    vizCtx.fillStyle = grad;
+    vizCtx.fillRect(x, h/2 - amp, w/48 - 2, amp * 2);
+  }
+  animFrame = requestAnimationFrame(drawLive);
+}
+
+// ── PIANO ROLL ────────────────────────────────────────────────────────
+const rollCanvas = document.getElementById('roll');
+const rollCtx = rollCanvas.getContext('2d');
+
+function drawRoll(notes) {
+  rollCanvas.width = rollCanvas.offsetWidth * devicePixelRatio;
+  rollCanvas.height = rollCanvas.offsetHeight * devicePixelRatio;
+  rollCtx.scale(devicePixelRatio, devicePixelRatio);
+  const w = rollCanvas.offsetWidth, h = rollCanvas.offsetHeight;
+  rollCtx.fillStyle = '#080810';
+  rollCtx.fillRect(0, 0, w, h);
+
+  if (!notes.length) return;
+  const maxT = Math.max(...notes.map(n => n.time + n.dur));
+  const pitches = notes.map(n => n.pitch);
+  const minP = Math.min(...pitches) - 1, maxP = Math.max(...pitches) + 1;
+  const pRange = maxP - minP || 1;
+
+  notes.forEach(n => {
+    const x = (n.time / maxT) * w;
+    const nw = (n.dur / maxT) * w - 1;
+    const y = h - ((n.pitch - minP) / pRange) * h - 4;
+    const hue = ((n.pitch - minP) / pRange);
+    rollCtx.fillStyle = `hsl(${220 + hue * 120}, 80%, 65%)`;
+    rollCtx.beginPath();
+    rollCtx.roundRect(x, y, Math.max(nw, 3), 5, 2);
+    rollCtx.fill();
+  });
+}
+
+// ── MIDI UTILS ────────────────────────────────────────────────────────
+function vlq(n) {
+  const bytes = [n & 0x7F]; n >>= 7;
+  while (n) { bytes.unshift((n & 0x7F) | 0x80); n >>= 7; }
+  return bytes;
+}
+
+function buildMidi(notes, bpm) {
+  const tpb = 480;
+  const uspb = Math.round(60000000 / bpm);
+  let track = [];
+  // tempo
+  [0].forEach(d => track.push(...vlq(d)));
+  track.push(0xFF, 0x51, 0x03, (uspb >> 16) & 0xFF, (uspb >> 8) & 0xFF, uspb & 0xFF);
+  // program (piano)
+  track.push(...vlq(0), 0xC0, 0x00);
+
+  const events = [];
+  notes.forEach(n => {
+    const st = Math.round(n.time * tpb);
+    const et = Math.round((n.time + n.dur) * tpb);
+    events.push([st, 0x90, n.pitch, n.vel]);
+    events.push([et, 0x80, n.pitch, 0]);
+  });
+  events.sort((a, b) => a[0] - b[0]);
+  let last = 0;
+  events.forEach(([t, ...rest]) => {
+    track.push(...vlq(t - last), ...rest);
+    last = t;
+  });
+  track.push(...vlq(0), 0xFF, 0x2F, 0x00);
+
+  const header = [0x4D,0x54,0x68,0x64,0,0,0,6,0,0,0,1,
+    (tpb>>8)&0xFF, tpb&0xFF];
+  const tlen = track.length;
+  const tHeader = [0x4D,0x54,0x72,0x6B,
+    (tlen>>24)&0xFF,(tlen>>16)&0xFF,(tlen>>8)&0xFF,tlen&0xFF];
+  return new Uint8Array([...header, ...tHeader, ...track]);
+}
+
+// ── AUDIO PLAYBACK ────────────────────────────────────────────────────
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.connect(audioCtx.destination);
+  }
+}
+
+function stopAll() {
+  scheduledSources.forEach(s => { try { s.stop(); } catch(e){} });
+  scheduledSources = [];
+  isPlaying = false;
+  document.getElementById('playPauseBtn').textContent = '▶';
+  cancelAnimationFrame(animFrame);
+  drawIdle();
+}
+
+function playNotes(notes, bpm, fromOffset = 0) {
+  initAudio();
+  stopAll();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+
+  const bps = bpm / 60;
+  startTime = audioCtx.currentTime - fromOffset;
+  isPlaying = true;
+  document.getElementById('playPauseBtn').textContent = '⏸';
+
+  notes.forEach(n => {
+    const t = n.time / bps;
+    const d = n.dur / bps;
+    if (t < fromOffset) return;
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const freq = 440 * Math.pow(2, (n.pitch - 69) / 12);
+
+    osc.type = activeStyle === 'Electronic' ? 'sawtooth' :
+               activeStyle === 'Blues' ? 'triangle' : 'sine';
+    osc.frequency.value = freq;
+
+    const startAt = audioCtx.currentTime + (t - fromOffset);
+    const endAt   = startAt + d;
+
+    gain.gain.setValueAtTime(0, startAt);
+    gain.gain.linearRampToValueAtTime(n.vel / 127 * 0.4, startAt + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, endAt);
+
+    osc.connect(gain); gain.connect(analyser);
+    osc.start(startAt); osc.stop(endAt + 0.05);
+    scheduledSources.push(osc);
+  });
+
+  drawLive();
+
+  // update progress
+  const interval = setInterval(() => {
+    if (!isPlaying) { clearInterval(interval); return; }
+    const elapsed = audioCtx.currentTime - startTime;
+    const bps2 = bpm / 60;
+    const pct = Math.min((elapsed / (totalDuration / bps2)) * 100, 100);
+    document.getElementById('progressFill').style.width = pct + '%';
+    const secs = Math.floor(elapsed);
+    document.getElementById('timeLabel').textContent =
+      `${Math.floor(secs/60)}:${String(secs%60).padStart(2,'0')}`;
+    if (pct >= 100) {
+      clearInterval(interval);
+      stopAll();
+      document.getElementById('progressFill').style.width = '0%';
+      pauseOffset = 0;
+    }
+  }, 100);
+}
+
+function togglePlay() {
+  if (isPlaying) {
+    pauseOffset = audioCtx.currentTime - startTime;
+    stopAll();
+  } else {
+    playNotes(currentNotes, parseInt(document.getElementById('tempo').value), pauseOffset);
+  }
+}
+
+function seek(e) {
+  const rect = document.getElementById('progressWrap').getBoundingClientRect();
+  const pct = (e.clientX - rect.left) / rect.width;
+  const bps = parseInt(document.getElementById('tempo').value) / 60;
+  pauseOffset = pct * (totalDuration / bps);
+  playNotes(currentNotes, parseInt(document.getElementById('tempo').value), pauseOffset);
+}
+
+// ── AI GENERATION ─────────────────────────────────────────────────────
+async function generate() {
+  const btn = document.getElementById('generateBtn');
+  const statusEl = document.getElementById('status');
+  const prompt = document.getElementById('prompt').value.trim();
+  const tempo = parseInt(document.getElementById('tempo').value);
+  const bars  = parseInt(document.getElementById('length').value);
+  const complexity = parseInt(document.getElementById('complexity').value);
+  const variation  = parseInt(document.getElementById('variation').value);
+
+  btn.disabled = true;
+  statusEl.className = 'busy';
+  statusEl.textContent = '⏳ Composing with AI…';
+  stopAll();
+
+  const systemPrompt = `You are a music composition AI. Generate a melody sequence as JSON only.
+Return ONLY valid JSON, no explanation, no markdown.
+Format: {"notes":[{"pitch":60,"time":0,"dur":0.5,"vel":80},...]}
+pitch = MIDI note number (48-84), time = beat position (float), dur = duration in beats (0.25-2), vel = velocity (40-100).
+Generate exactly ${bars * complexity * 3} notes. Make it sound like ${activeStyle} music with a ${activeMood} mood.
+Tempo is ${tempo} BPM. Use musical patterns, scales, and proper voice leading.`;
+
+  const userMsg = prompt
+    ? `Compose a ${activeStyle} piece: ${prompt}. Mood: ${activeMood}. Variation level: ${variation}%.`
+    : `Compose a ${activeStyle} piece with ${activeMood} mood at ${tempo} BPM. Variation: ${variation}%.`;
+
+  try {
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-6',
+        max_tokens: 1000,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userMsg }]
+      })
+    });
+
+    const data = await resp.json();
+    const raw = data.content?.[0]?.text || '';
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('No JSON in response');
+    const parsed = JSON.parse(jsonMatch[0]);
+    const notes = parsed.notes;
+    if (!notes?.length) throw new Error('Empty note list');
+
+    currentNotes = notes;
+    totalDuration = Math.max(...notes.map(n => n.time + n.dur));
+    currentMidiBytes = buildMidi(notes, tempo);
+
+    // draw roll
+    drawRoll(notes);
+
+    // metadata
+    const trackName = `${activeMood} ${activeStyle}`;
+    document.getElementById('trackTitle').textContent = trackName;
+    document.getElementById('trackMeta').textContent =
+      `${tempo} BPM · ${bars} bars · ${notes.length} notes`;
+
+    // show player
+    document.getElementById('playerCard').classList.add('visible');
+    pauseOffset = 0;
+    playNotes(notes, tempo);
+
+    statusEl.className = 'ok';
+    statusEl.textContent = `✅ Generated ${notes.length} notes — playing now`;
+
+    // add to history
+    addToHistory(trackName, notes, tempo, bars);
+
+  } catch (err) {
+    // Fallback: local Markov-style generation (works without API)
+    statusEl.textContent = '🎲 Using offline generator…';
+    const notes = localGenerate(activeStyle, activeMood, tempo, bars, complexity, variation);
+    currentNotes = notes;
+    totalDuration = Math.max(...notes.map(n => n.time + n.dur));
+    currentMidiBytes = buildMidi(notes, tempo);
+    drawRoll(notes);
+    const trackName = `${activeMood} ${activeStyle}`;
+    document.getElementById('trackTitle').textContent = trackName;
+    document.getElementById('trackMeta').textContent =
+      `${tempo} BPM · ${bars} bars · ${notes.length} notes`;
+    document.getElementById('playerCard').classList.add('visible');
+    pauseOffset = 0;
+    playNotes(notes, tempo);
+    statusEl.className = 'ok';
+    statusEl.textContent = `✅ Generated ${notes.length} notes (offline mode)`;
+    addToHistory(trackName, notes, tempo, bars);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ── LOCAL GENERATOR (offline fallback) ────────────────────────────────
+function localGenerate(style, mood, bpm, bars, complexity, variation) {
+  const scales = {
+    Classical:   [0,2,4,5,7,9,11],
+    Jazz:        [0,2,3,5,7,9,10],
+    'Lo-fi':     [0,2,3,5,7,9,10],
+    Ambient:     [0,2,4,7,9],
+    Electronic:  [0,2,4,6,7,9,11],
+    Cinematic:   [0,2,3,5,7,8,11],
+    Folk:        [0,2,4,5,7,9,11],
+    Blues:       [0,3,5,6,7,10],
+  };
+  const roots = { Calm:60, Energetic:62, Melancholic:57, Uplifting:64, Dark:55, Romantic:59 };
+  const scale = scales[style] || scales.Classical;
+  const root  = roots[mood] || 60;
+  const notes = [];
+  let t = 0;
+  const totalBeats = bars * 4;
+  const variationF = variation / 100;
+
+  while (t < totalBeats) {
+    const scaleNote = scale[Math.floor(Math.random() * scale.length)];
+    const octave = Math.random() < 0.3 ? 12 : 0;
+    const pitch = root + scaleNote + octave;
+    const durs = complexity === 1 ? [0.5, 1] :
+                 complexity === 2 ? [0.25, 0.5, 1] : [0.25, 0.5, 0.75, 1, 1.5];
+    const dur = durs[Math.floor(Math.random() * durs.length)];
+    const vel = 55 + Math.floor(Math.random() * 35);
+    notes.push({ pitch: Math.min(84, Math.max(48, pitch)), time: t, dur, vel });
+    t += dur * (1 + (Math.random() - 0.5) * 0.1 * variationF);
+  }
+  return notes;
+}
+
+// ── HISTORY ───────────────────────────────────────────────────────────
+function addToHistory(name, notes, tempo, bars) {
+  history.unshift({ name, notes, tempo, bars, time: new Date().toLocaleTimeString() });
+  if (history.length > 5) history.pop();
+  renderHistory();
+}
+
+function renderHistory() {
+  if (history.length < 2) return;
+  const wrap = document.getElementById('historyWrap');
+  const list = document.getElementById('historyList');
+  wrap.style.display = 'block';
+  list.innerHTML = history.slice(1).map((h, i) => `
+    <div class="history-item" onclick="loadHistory(${i+1})">
+      <div class="hi-icon">🎵</div>
+      <div class="hi-meta">
+        <div class="hi-name">${h.name}</div>
+        <div class="hi-sub">${h.tempo} BPM · ${h.bars} bars · ${h.time}</div>
+      </div>
+      <button class="hi-play" onclick="event.stopPropagation();loadHistory(${i+1})">▶ Play</button>
+    </div>
+  `).join('');
+}
+
+function loadHistory(idx) {
+  const h = history[idx];
+  currentNotes = h.notes;
+  totalDuration = Math.max(...h.notes.map(n => n.time + n.dur));
+  currentMidiBytes = buildMidi(h.notes, h.tempo);
+  drawRoll(h.notes);
+  document.getElementById('trackTitle').textContent = h.name;
+  document.getElementById('trackMeta').textContent = `${h.tempo} BPM · ${h.bars} bars`;
+  pauseOffset = 0;
+  playNotes(h.notes, h.tempo);
+}
+
+// ── DOWNLOAD ──────────────────────────────────────────────────────────
+function downloadMidi() {
+  if (!currentMidiBytes) return;
+  const blob = new Blob([currentMidiBytes], { type: 'audio/midi' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `melodia_${activeStyle.toLowerCase()}_${Date.now()}.mid`;
+  a.click();
+}
+
+function downloadWav() {
+  if (!currentNotes.length) return;
+  const status = document.getElementById('status');
+  status.className = 'busy';
+  status.textContent = '⏳ Rendering WAV…';
+
+  const tempo = parseInt(document.getElementById('tempo').value);
+  const bps = tempo / 60;
+  const dur = totalDuration / bps + 1;
+  const sampleRate = 44100;
+  const offCtx = new OfflineAudioContext(1, Math.ceil(dur * sampleRate), sampleRate);
+
+  currentNotes.forEach(n => {
+    const osc = offCtx.createOscillator();
+    const gain = offCtx.createGain();
+    const freq = 440 * Math.pow(2, (n.pitch - 69) / 12);
+    const t = n.time / bps, d = n.dur / bps;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(n.vel / 127 * 0.3, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + d);
+    osc.connect(gain); gain.connect(offCtx.destination);
+    osc.start(t); osc.stop(t + d + 0.1);
+  });
+
+  offCtx.startRendering().then(buf => {
+    const wav = audioBufferToWav(buf);
+    const blob = new Blob([wav], { type: 'audio/wav' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `melodia_${activeStyle.toLowerCase()}_${Date.now()}.wav`;
+    a.click();
+    status.className = 'ok';
+    status.textContent = '✅ WAV downloaded!';
+  });
+}
+
+function audioBufferToWav(buf) {
+  const ch = buf.getChannelData(0);
+  const samples = ch.length;
+  const sr = buf.sampleRate;
+  const ab = new ArrayBuffer(44 + samples * 2);
+  const view = new DataView(ab);
+  const w = (off, val) => view.setUint32(off, val, true);
+  const ws = (off, val) => view.setUint16(off, val, true);
+  view.setUint8(0,0x52);view.setUint8(1,0x49);view.setUint8(2,0x46);view.setUint8(3,0x46);
+  w(4, 36 + samples * 2);
+  view.setUint8(8,0x57);view.setUint8(9,0x41);view.setUint8(10,0x56);view.setUint8(11,0x45);
+  view.setUint8(12,0x66);view.setUint8(13,0x6D);view.setUint8(14,0x74);view.setUint8(15,0x20);
+  w(16, 16); ws(20, 1); ws(22, 1); w(24, sr); w(28, sr * 2); ws(32, 2); ws(34, 16);
+  view.setUint8(36,0x64);view.setUint8(37,0x61);view.setUint8(38,0x74);view.setUint8(39,0x61);
+  w(40, samples * 2);
+  for (let i = 0; i < samples; i++) {
+    const s = Math.max(-1, Math.min(1, ch[i]));
+    view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+  return ab;
+}
+
+function regenerate() { generate(); }
+</script>
+</body>
+</html>
